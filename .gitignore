@@ -1,0 +1,12 @@
+.venv/
+.qdrant/
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+.local-rag/
+!.env.example
+
+# Local retrieval inspection contains document data
+/retrieval_examples.jsonl
+/retrieval_results.json

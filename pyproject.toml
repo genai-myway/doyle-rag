@@ -1,0 +1,40 @@
+[project]
+name = "doyle-rag"
+version = "0.1.0"
+description = "Standalone S3 document ingestion and retrieval"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "boto3>=1.35,<2",
+  "langchain-aws>=1,<2",
+  "langchain-core>=1,<2",
+  "langchain-qdrant>=1,<2",
+  "langchain-text-splitters>=1,<2",
+  "qdrant-client>=1.13,<2",
+]
+
+[project.optional-dependencies]
+ingestion = ["docling>=2.159.2,<3", "torch>=2.9,<2.11", "onnxruntime>=1.20,<2"]
+local = [
+  "langchain-docling>=1,<3",
+  "langchain-anthropic>=1,<2",
+  "langchain-classic>=1,<2",
+  "rank-bm25>=0.2,<0.3",
+  "sentence-transformers>=5,<6",
+  "langchain-ollama>=1,<2",
+  "langsmith>=0.3,<1",
+  "python-dotenv>=1,<2",
+  "docling>=2.159.2,<3",
+  "torch>=2.9,<2.11",
+  "onnxruntime>=1.20,<2",
+]
+
+[project.scripts]
+rag-service = "rag_service.cli:main"
+local-rag = "rag_service.local_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag_service"]
