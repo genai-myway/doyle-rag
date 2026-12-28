@@ -288,5 +288,12 @@ def generate(question: str, hits: list[dict]):
 
 @traceable(name="local_rag.ask", run_type="chain")
 def ask(question: str, k: int = 5):
+    from .agentic_rag import agentic_ask
+
+    return agentic_ask(question, k)
+
+
+@traceable(name="local_rag.single_pass_ask", run_type="chain")
+def single_pass_ask(question: str, k: int = 5):
     hits = retrieve(question, k)
     return {"answer": generate(question, hits), "sources": hits}

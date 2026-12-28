@@ -71,8 +71,25 @@ uv run --extra local local-rag query "What is the loan amount?"
 uv run --extra local local-rag ask "What is the loan amount?"
 ```
 
-`query` returns ranked excerpts and their source filenames. `ask` retrieves
-excerpts and calls the configured chat model for an answer with numbered citations.
+`query` returns ranked excerpts and their source filenames. `ask` uses a
+LangChain Deep Agent to decide when to search, reformulate queries, request
+more chunks, and assess the evidence before answering with numbered citations.
+Each search uses the existing local retrieval pipeline, including its configured
+hybrid search, expansion and reranking. Citation numbers refer to positions in
+the returned `sources` list. The agent can still misjudge evidence sufficiency.
+
+The chat model must support tool calling. Configure `RAG_CHAT_PROVIDER` and
+`RAG_CHAT_MODEL` for Ollama or Anthropic as usual. The agent defaults to four
+searches and a LangGraph recursion limit of 30. Set `RAG_AGENT_MAX_SEARCHES`
+and `RAG_AGENT_RECURSION_LIMIT` to adjust these limits. If the graph reaches
+its limit, the response reports that it could not verify an answer.
+
+To run the original one-search flow
+
+```sh
+uv run --extra local local-rag ask --single-pass "What is the loan amount?"
+```
+
 The local Qdrant index is stored under `.local-rag/`. Changed files are
 re-indexed, and unchanged files are skipped. Use `ingest ./documents --force`
 to rebuild those files. Removing a file from the directory does not remove
@@ -91,7 +108,8 @@ uv run --extra local local-rag --no-trace ask "What is the loan amount?"
 Open [LangSmith](https://smith.langchain.com/) and select the
 `doyle-local-rag` project under Tracing Projects. Ingestion traces include
 load, split and index spans. Question traces include retrieval and, for
-`ask`, generation and the LangChain prompt/model steps. The CLI flushes
+`ask`, agent execution and retrieval steps. Single-pass mode also traces
+generation and the LangChain prompt/model steps. The CLI flushes
 queued traces before exiting. Verify your API key and project name if traces
 do not appear.
 

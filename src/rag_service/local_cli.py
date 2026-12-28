@@ -18,6 +18,8 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument("question")
         cmd.add_argument("-k", type=int, default=5)
+        if name == "ask":
+            cmd.add_argument("--single-pass", action="store_true", help="Use the original retrieval and generation flow")
     args = parser.parse_args()
 
     from dotenv import load_dotenv
@@ -38,7 +40,8 @@ def main():
             elif args.command == "query":
                 result = local_rag.retrieve(args.question, args.k)
             else:
-                result = local_rag.ask(args.question, args.k)
+                ask = local_rag.single_pass_ask if args.single_pass else local_rag.ask
+                result = ask(args.question, args.k)
         print(json.dumps(result, indent=2, ensure_ascii=False))
     except Exception as exc:
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
