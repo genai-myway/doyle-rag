@@ -5,6 +5,7 @@ __pycache__/
 .env
 .DS_Store
 .local-rag/
+/documents/
 !.env.example
 
 # Local retrieval inspection contains document data
