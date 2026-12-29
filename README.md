@@ -123,11 +123,182 @@ RAG_TEST_DOCLING=1 uv run --extra local python -m unittest discover -s tests -v
 The first command uses fake embeddings for local index tests. The opt-in
 Docling test runs real JPEG OCR and may download models.
 
+## Compare the four RAG configurations in LangSmith
+
+Run these commands from the project root. Each evaluates two examples from the
+same reference dataset. Remove `--limit 2` to run the full dataset.
+
+### 1. Local RAG without an agent
+
+```sh
+uv run --extra local python evaluate_langsmith.py --single-pass --limit 2
+```
+
+### 2. Local RAG with an agent
+
+```sh
+uv run --extra local python evaluate_langsmith.py --limit 2
+```
+
+### 3. Bedrock RAG without an agent
+
+```sh
+uv run --extra local python bedrock_langsmith.py --single-pass --limit 2
+```
+
+### 4. Bedrock RAG with an agent
+
+```sh
+uv run --extra local python bedrock_langsmith.py --limit 2
+```
+
+The local runs require the local index. The Bedrock runs require
+`BEDROCK_KNOWLEDGE_BASE_ID`, `BEDROCK_REGION` and AWS access to the knowledge
+base. Set `LANGSMITH_API_KEY` for all four runs. Chat and judge settings come
+from `RAG_CHAT_PROVIDER`, `RAG_CHAT_MODEL`, `RAG_JUDGE_PROVIDER` and
+`RAG_JUDGE_MODEL` in `.env`.
+
+In LangSmith, open **Datasets & Experiments** and compare experiments with the
+prefixes `doyle-local-single`, `doyle-local-agentic`, `doyle-bedrock-single`
+and `doyle-bedrock-agentic`.
+
 ## Other workflows
+
+### Compare answer generation with Amazon Bedrock
+
+`test.py` uses the Bedrock Converse API with your AWS SDK credentials. Configure
+an AWS profile with Bedrock model access and select a region where the model is
+available. The default model ID is `openai.gpt-oss-120b-1:0`; use `--model-id`
+to select another model or inference profile.
+
+```sh
+uv sync --locked
+uv run python test.py --profile my-profile --region us-east-1
+uv run python test.py "What is the loan amount?" --profile my-profile --region us-east-1
+```
+
+For a comparison using the same retrieved excerpts, save the local query output
+as JSON and format it into the numbered context used by local single-pass RAG:
+
+```sh
+uv run --extra local local-rag --no-trace query "What is the loan amount?" > hits.json
+python -c 'import json; h=json.load(open("hits.json")); print("\n\n".join("[{}] {}\n{}".format(i, x["metadata"]["filename"], x["text"]) for i,x in enumerate(h,1)))' > context.txt
+uv run python test.py "What is the loan amount?" --context-file context.txt --profile my-profile --region us-east-1
+```
+
+This sends the supplied excerpts to Bedrock. Without `--context-file`, the
+model answers without retrieval. The script reports token usage and request
+latency; local end-to-end latency also includes retrieval and any agent steps.
+
+For batch runs, pass `--examples questions.jsonl` and redirect stdout to a
+results file. Each row needs a `question` string and may include a `context`
+string. Reference answers and source fields in existing evaluation JSONL files
+are ignored. Each output line contains the question, answer, usage, latency
+and stop reason. Requests run sequentially and incur Bedrock charges.
+
+```sh
+uv run python test.py --examples questions.jsonl --profile my-profile --region us-east-1 > bedrock-results.jsonl
+```
+
+### S3 and Lambda
 
 The existing S3/Bedrock workflow remains available via `rag-service` and the
 optional Lambda image. The local commands above do not use it. See
 [the S3 workflow](docs/S3_WORKFLOW.md).
+
+### Run Bedrock on a LangSmith dataset
+
+`bedrock_langsmith.py` uses the same reference file and LangSmith dataset naming
+logic as the local evaluator. It reuses the matching dataset or creates it from
+the reference file if needed. For optional correctness judging, the reference
+answer is stored in `outputs.answer`. The script can also read a string in
+`inputs.context` when local retrieval is disabled.
+
+Set `LANGSMITH_API_KEY` in `.env` or your shell. Configure AWS credentials with
+your usual AWS profile and choose a region that supports the model.
+
+The runner reads `BEDROCK_MODEL_ID` and `BEDROCK_REGION` from `.env`. Command
+line values override them. AWS credentials can use the standard SDK credential
+chain, including `AWS_PROFILE`. Use `--dataset` only if the local evaluator
+was run with a custom dataset name. Use `--examples` to override the default
+reference file for both runners.
+
+```sh
+uv sync --locked --extra local
+uv run --extra local python bedrock_langsmith.py --profile my-profile --limit 2
+```
+
+To compare answer generation using the local index, add `--local-retrieval`.
+This uses the same retrieval function as `local-rag query`. The index must
+already contain the relevant documents.
+
+```sh
+uv run --extra local python bedrock_langsmith.py --profile my-profile --local-retrieval -k 5 --limit 2
+```
+
+Remove `--limit 2` for the full dataset. Set `--model-id` to change the Bedrock
+model when using `--answer-provider bedrock`. Quality judging is enabled by
+default and uses `RAG_JUDGE_PROVIDER` and `RAG_JUDGE_MODEL` when configured.
+Use `--judge-provider` and `--judge-model` to override them, or `--no-judge`
+to skip judging. The judge scores answer correctness, answer relevance,
+context relevance and groundedness. Correctness requires a reference answer.
+Judging makes an extra model call per example. Experiments record latency,
+token usage and answers. With local retrieval, latency includes retrieval and
+the model call. Without it, latency covers the model call and prompt handling.
+
+Open **Datasets & Experiments** in LangSmith, select the dataset and compare
+the `doyle-bedrock` experiment with your local experiment. Use the same dataset
+and examples for both. Both runners use a Deep Agent for retrieval by default.
+Use `--single-pass` to run the Bedrock evaluator with one retrieval and one
+generation. Both evaluators report source metrics when reference
+sources are available. Quality scores are comparable only when the same judge
+and rubric are used. Calls to Bedrock
+incur AWS charges and send any supplied excerpts to AWS. Results are sent to
+LangSmith.
+
+### Evaluate a Bedrock Knowledge Base with Anthropic
+
+The runner can retrieve text from a Bedrock Knowledge Base and generate answers
+through the direct Anthropic API using your own key. Set these values in `.env`.
+
+```dotenv
+BEDROCK_KNOWLEDGE_BASE_ID=YOUR_KB_ID
+BEDROCK_REGION=us-east-1
+RAG_CHAT_PROVIDER=anthropic
+RAG_CHAT_MODEL=claude-sonnet-4-6
+```
+
+Set `ANTHROPIC_API_KEY` and `LANGSMITH_API_KEY` as well. AWS credentials are
+still needed to query the knowledge base. The ID is shown in the Bedrock console
+under Knowledge Bases. The knowledge base must contain ingested documents.
+
+```sh
+uv sync --locked --extra local
+uv run --extra local python bedrock_langsmith.py --limit 2
+```
+
+The runner uses the same reference file and dataset as the local evaluator.
+Remove `--limit 2` for the full experiment. Quality judging uses the configured
+judge provider and model. The runner also records
+source metrics when reference sources are available. To compare local retrieval
+using the same answer provider, run with `--local-retrieval`.
+
+The runner uses `RAG_CHAT_PROVIDER` and `RAG_CHAT_MODEL` for Anthropic or Ollama,
+matching the local pipeline. Use `--answer-provider bedrock` to generate with
+Bedrock and `BEDROCK_MODEL_ID` instead. `--chat-model` overrides the chat model
+for one run.
+
+This path uses the Knowledge Bases `Retrieve` API for text excerpts. It sends
+those excerpts to Anthropic for generation and records results in LangSmith.
+Retrieval and generation incur charges with their respective providers. The
+runner does not use Bedrock's `RetrieveAndGenerate` operation.
+
+The agent can search the knowledge base repeatedly, refine its queries and
+assess the returned excerpts before answering with citations. It shares the
+local agent's `RAG_AGENT_MAX_SEARCHES` and `RAG_AGENT_RECURSION_LIMIT` settings.
+The default search budget is four calls per question. Use `--single-pass` for
+the baseline. Agent models must support tool calling. Agent traces and quality
+feedback are recorded in LangSmith.
 
 ## References
 
